@@ -1,0 +1,4 @@
+# Laptop: data pipeline only (no GPU needed)
+datasets>=2.19
+transformers>=4.43
+sacrebleu>=2.4

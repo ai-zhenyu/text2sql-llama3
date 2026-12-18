@@ -1,0 +1,48 @@
+# Main run: QLoRA on Llama 3 8B Instruct, ~50K training rows.
+# Best on an A100/L4 (bf16). On a T4: set bf16: false, fp16: true and expect it to be slow.
+# Run from the repo root:  llamafactory-cli train configs/qlora_llama3_8b.yaml
+
+### model
+model_name_or_path: meta-llama/Meta-Llama-3-8B-Instruct
+quantization_bit: 4          # QLoRA. Delete this line for plain 16-bit LoRA on a 40GB+ GPU.
+
+### method
+stage: sft
+do_train: true
+finetuning_type: lora
+lora_rank: 16
+lora_alpha: 32
+lora_dropout: 0.05
+lora_target: all
+
+### dataset
+dataset_dir: data
+dataset: text2sql_train
+eval_dataset: text2sql_val
+template: llama3
+cutoff_len: 1024
+preprocessing_num_workers: 8
+packing: true                # concatenates short examples: big GPU-hour saver
+
+### output
+output_dir: saves/llama3-8b-qlora
+logging_steps: 10
+save_steps: 500
+save_total_limit: 3
+report_to: wandb
+run_name: llama3-8b-qlora-text2sql
+
+### train
+per_device_train_batch_size: 4
+gradient_accumulation_steps: 4   # effective batch = 16
+learning_rate: 2.0e-4
+num_train_epochs: 2
+lr_scheduler_type: cosine
+warmup_ratio: 0.03
+bf16: true
+gradient_checkpointing: true
+
+### eval
+per_device_eval_batch_size: 8
+eval_strategy: steps
+eval_steps: 500

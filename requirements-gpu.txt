@@ -1,0 +1,8 @@
+# GPU machine (Colab / Kaggle / RunPod): evaluation. LLaMA-Factory is installed separately.
+torch
+transformers>=4.43
+accelerate
+bitsandbytes
+peft
+datasets
+sacrebleu
