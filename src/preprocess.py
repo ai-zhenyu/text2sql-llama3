@@ -25,7 +25,7 @@ from sql_utils import (  # noqa: E402
 
 def load_raw(args):
     if args.input_jsonl:
-        with open(args.input_jsonl) as f:
+        with open(args.input_jsonl, encoding="utf-8") as f:
             return [json.loads(l) for l in f if l.strip()]
     from datasets import load_dataset
     ds = load_dataset(args.hf_dataset, split="train")
@@ -56,7 +56,7 @@ def to_record(row, instruction=INSTRUCTION, source="original"):
 
 
 def write_jsonl(path, rows):
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         for r in rows:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
 
@@ -161,7 +161,7 @@ def main():
     stats["6_split"] = {"train_original": len(train_orig), "train_augmented": len(augmented),
                         "train_total": len(train), "val": len(val), "test": len(test)}
     stats["seconds"] = round(time.time() - t0, 1)
-    with open(os.path.join(args.out_dir, "pipeline_stats.json"), "w") as f:
+    with open(os.path.join(args.out_dir, "pipeline_stats.json"), "w", encoding="utf-8") as f:
         json.dump(stats, f, indent=2)
     print(f"[split] {stats['6_split']}")
     print(f"[done] wrote {args.out_dir}/ in {stats['seconds']}s")

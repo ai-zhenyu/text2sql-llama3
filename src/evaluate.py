@@ -24,7 +24,7 @@ from sql_utils import executes, extract_sql, normalize_sql  # noqa: E402
 
 
 def load_rows(path, n):
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         rows = [json.loads(l) for l in f if l.strip()]
     return rows[:n] if n else rows
 
@@ -135,7 +135,7 @@ def main():
     metrics.update({"model": args.model, "adapter": args.adapter, "seconds": round(time.time() - t0, 1)})
 
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
-    with open(args.out, "w") as f:
+    with open(args.out, "w", encoding="utf-8") as f:
         json.dump({"metrics": metrics,
                    "samples": [{"question": r["input"].split("### Question:\n")[-1], "gold": r["output"],
                                 "pred": pr, "raw": g} for r, pr, g in zip(rows, preds, gens)]}, f, indent=2)
