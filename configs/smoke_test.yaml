@@ -1,42 +1,54 @@
-# Quick pipeline check on a free T4: tiny model, 1,000 samples, ~5-10 minutes.
-# Run from the repo root:  llamafactory-cli train configs/smoke_test.yaml
+# =============================================================================
+# SMOKE TEST: a quick end-to-end check of the training pipeline (~10 min, free T4)
+# Run from the repo root:   llamafactory-cli train configs/smoke_test.yaml
+#
+# There is no Python training script in this repo. LLaMA-Factory reads this file
+# and runs the whole training loop for you: load model -> attach LoRA -> format and
+# tokenize data -> forward pass / loss / backprop / optimizer step -> save adapter.
+#
+# The goal here is NOT a good model. It's to prove that the dataset registration,
+# chat template and settings all work before paying for the big 8B run.
+# =============================================================================
 
 ### model
+# Tiny 1B model: fast to download and train, same Llama 3 tokenizer/template family
+# as the 8B, so anything that works here will work there.
 model_name_or_path: meta-llama/Llama-3.2-1B-Instruct
 
 ### method
-stage: sft
+stage: sft               # Supervised Fine-Tuning: learn prompt -> answer from labeled examples
 do_train: true
-finetuning_type: lora
-lora_rank: 8
-lora_target: all
+finetuning_type: lora    # freeze the model, train small LoRA adapter matrices (A, B)
+lora_rank: 8             # rank r: how "thin" A and B are. Smaller = fewer params, less capacity
+lora_target: all         # attach LoRA to every linear layer (attention q/k/v/o + MLP gate/up/down)
 
 ### dataset
-dataset_dir: data
-dataset: text2sql_train
-eval_dataset: text2sql_val
-template: llama3
-cutoff_len: 1024
-max_samples: 1000
-preprocessing_num_workers: 2
+dataset_dir: data              # folder containing dataset_info.json
+dataset: text2sql_train        # name registered in data/dataset_info.json
+eval_dataset: text2sql_val     # validation set, scored every eval_steps
+template: llama3               # wrap examples in Llama 3's chat format (must match evaluate.py)
+cutoff_len: 512                # max tokens per example; ours are ~108 on average, max ~462
+max_samples: 1000              # only use the first 1,000 rows: this is a test run
+preprocessing_num_workers: 2   # CPU processes for tokenizing (Colab free has 2 cores)
 
 ### output
-output_dir: saves/smoke-test
-logging_steps: 5
-save_steps: 1000
-overwrite_output_dir: true
-report_to: none
+output_dir: saves/smoke-test   # where the LoRA adapter (adapter_model.safetensors) is saved
+logging_steps: 5               # print training loss every 5 steps
+save_steps: 1000               # checkpoint interval (larger than the run, so only the final save)
+overwrite_output_dir: true     # OK to replace a previous smoke test
+report_to: none                # no Weights & Biases logging for a throwaway run
 
 ### train
-per_device_train_batch_size: 4
-gradient_accumulation_steps: 2
-learning_rate: 2.0e-4
-num_train_epochs: 1
-lr_scheduler_type: cosine
-warmup_ratio: 0.03
-fp16: true   # T4 has no bf16
+per_device_train_batch_size: 4    # examples processed together on the GPU per forward pass
+gradient_accumulation_steps: 2    # add up gradients over 2 batches before each update
+                                  # -> effective batch size = 4 x 2 = 8, without needing 8 in memory
+learning_rate: 2.0e-4             # step size for updates. LoRA tolerates higher LRs than full FT (~2e-5)
+num_train_epochs: 1               # one pass over the 1,000 examples (~125 optimizer steps)
+lr_scheduler_type: cosine         # LR decays smoothly toward 0 along a cosine curve
+warmup_ratio: 0.03                # ramp LR up from 0 over the first 3% of steps (avoids early instability)
+fp16: true                        # mixed precision in float16. T4 doesn't support bf16
 
 ### eval
 per_device_eval_batch_size: 4
-eval_strategy: steps
-eval_steps: 50
+eval_strategy: steps              # evaluate on the val set every eval_steps
+eval_steps: 50                    # if val loss rises while train loss falls -> overfitting

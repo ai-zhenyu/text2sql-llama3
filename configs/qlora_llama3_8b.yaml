@@ -1,48 +1,62 @@
-# Main run: QLoRA on Llama 3 8B Instruct, ~50K training rows.
-# Best on an A100/L4 (bf16). On a T4: set bf16: false, fp16: true and expect it to be slow.
-# Run from the repo root:  llamafactory-cli train configs/qlora_llama3_8b.yaml
+# =============================================================================
+# MAIN RUN: QLoRA fine-tuning of Llama 3 8B Instruct on ~50K text-to-SQL examples
+# Run from the repo root:   llamafactory-cli train configs/qlora_llama3_8b.yaml
+#
+# Best on an A100 or L4 (supports bf16). On a T4: set bf16: false and fp16: true,
+# and expect it to be very slow (likely more than one Colab session).
+#
+# Output: saves/llama3-8b-qlora/ containing the LoRA adapter (~80MB), NOT a full
+# model. Evaluate it with:  python src/evaluate.py --adapter saves/llama3-8b-qlora ...
+# =============================================================================
 
 ### model
 model_name_or_path: meta-llama/Meta-Llama-3-8B-Instruct
-quantization_bit: 4          # QLoRA. Delete this line for plain 16-bit LoRA on a 40GB+ GPU.
+quantization_bit: 4          # load the FROZEN base model in 4-bit NF4 -> this is what makes it QLoRA.
+                             # ~16GB of weights become ~5GB. Delete this line for plain 16-bit LoRA
+                             # if you have a 40GB+ GPU (slightly faster, slightly more accurate).
 
 ### method
-stage: sft
+stage: sft                   # Supervised Fine-Tuning
 do_train: true
 finetuning_type: lora
-lora_rank: 16
-lora_alpha: 32
-lora_dropout: 0.05
-lora_target: all
+lora_rank: 16                # rank r. 8B model + 50K examples: 16 is a common sweet spot.
+                             # Trainable params ~40M (~0.5% of 8B).
+lora_alpha: 32               # scaling: the LoRA update is multiplied by alpha / r = 2
+lora_dropout: 0.05           # randomly zero 5% of LoRA inputs during training (mild regularization)
+lora_target: all             # every linear layer: q, k, v, o (attention) + gate, up, down (MLP)
 
 ### dataset
 dataset_dir: data
 dataset: text2sql_train
 eval_dataset: text2sql_val
-template: llama3
-cutoff_len: 1024
+template: llama3             # must match the chat template evaluate.py uses
+cutoff_len: 512              # examples average ~108 tokens (max ~462), so 512 never truncates
 preprocessing_num_workers: 8
-packing: true                # concatenates short examples: big GPU-hour saver
+packing: true                # concatenate several short examples into one 512-token sequence
+                             # instead of padding each one. With ~108-token examples, most of an
+                             # unpacked batch would be padding = wasted GPU time. This is the main
+                             # source of the "GPU hours saved" in Phase 2's comparison.
 
 ### output
 output_dir: saves/llama3-8b-qlora
 logging_steps: 10
-save_steps: 500
-save_total_limit: 3
-report_to: wandb
+save_steps: 500              # save a checkpoint every 500 steps (resume if the session dies)
+save_total_limit: 3          # keep only the 3 newest checkpoints to save disk space
+report_to: wandb             # live loss curves at wandb.ai (good README screenshots)
 run_name: llama3-8b-qlora-text2sql
 
 ### train
 per_device_train_batch_size: 4
-gradient_accumulation_steps: 4   # effective batch = 16
+gradient_accumulation_steps: 4   # effective batch = 4 x 4 = 16
 learning_rate: 2.0e-4
-num_train_epochs: 2
+num_train_epochs: 2              # two full passes over 50K examples
 lr_scheduler_type: cosine
 warmup_ratio: 0.03
-bf16: true
-gradient_checkpointing: true
+bf16: true                       # bfloat16 mixed precision: same range as fp32, so more stable than fp16
+gradient_checkpointing: true     # don't store every layer's activations; recompute them during
+                                 # backprop. ~30% slower, but saves a lot of GPU memory
 
 ### eval
 per_device_eval_batch_size: 8
 eval_strategy: steps
-eval_steps: 500
+eval_steps: 500                  # watch val loss: should fall, then flatten. Rising = overfitting
